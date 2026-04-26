@@ -1,0 +1,20 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
+.venv/
+venv/
+
+# Upload/runtime data
+uploads/*
+!uploads/.gitkeep
+
+# Local database contents (keep template file tracked)
+# If you want to keep user data out of git entirely, uncomment the next line:
+# db.json
+
+# Local temp files
+*.log
+*.tmp

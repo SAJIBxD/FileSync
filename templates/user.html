@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Files</title>
+  <style>
+    body { font-family: sans-serif; max-width: 900px; margin: 20px auto; padding: 0 12px; }
+    input, button { padding: 6px; }
+    ul { padding-left: 18px; }
+    li { margin: 8px 0; }
+    .msg { margin-top: 8px; min-height: 1.2rem; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>User: {{USERNAME}}</h1>
+  <p>Total quota: 100 MB.</p>
+
+  <div id="loginBox">
+    <h3>Login</h3>
+    <input id="password" type="password" placeholder="password">
+    <button id="loginBtn">Login</button>
+    <div id="loginMsg" class="msg"></div>
+  </div>
+
+  <div id="appBox" class="hidden">
+    <h3>Upload</h3>
+    <input id="fileInput" type="file">
+    <button id="uploadBtn">Upload</button>
+    <button id="refreshBtn">Refresh</button>
+    <button id="logoutBtn">Logout</button>
+    <div id="statusMsg" class="msg"></div>
+
+    <h3>API Token</h3>
+    <div id="apiToken" style="word-break: break-all;"></div>
+    <button id="rotateApiBtn">Generate New API Token</button>
+
+    <h3>Upload Pasted Content</h3>
+    <input id="pasteFilename" placeholder="notes.txt">
+    <br>
+    <textarea id="pasteContent" rows="8" cols="80" placeholder="Paste text content here"></textarea>
+    <br>
+    <button id="uploadTextBtn">Upload Text as File</button>
+
+    <h3>Files</h3>
+    <ul id="fileList"></ul>
+  </div>
+
+  <script>
+    const username = '{{USERNAME}}';
+    const tokenKey = `jwt_${username}`;
+    const apiTokenKey = `api_${username}`;
+
+    const loginBox = document.getElementById('loginBox');
+    const appBox = document.getElementById('appBox');
+    const loginMsg = document.getElementById('loginMsg');
+    const statusMsg = document.getElementById('statusMsg');
+    const apiTokenEl = document.getElementById('apiToken');
+    const fileListEl = document.getElementById('fileList');
+
+    function jwt() {
+      return localStorage.getItem(tokenKey) || '';
+    }
+
+    function setLoggedIn() {
+      loginBox.classList.add('hidden');
+      appBox.classList.remove('hidden');
+      apiTokenEl.textContent = localStorage.getItem(apiTokenKey) || '';
+    }
+
+    function setLoggedOut(message='') {
+      localStorage.removeItem(tokenKey);
+      localStorage.removeItem(apiTokenKey);
+      appBox.classList.add('hidden');
+      loginBox.classList.remove('hidden');
+      loginMsg.textContent = message;
+      fileListEl.innerHTML = '';
+    }
+
+    async function authFetch(url, options={}) {
+      const headers = new Headers(options.headers || {});
+      headers.set('Authorization', `Bearer ${jwt()}`);
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401 || res.status === 403) {
+        setLoggedOut('Session expired. Login again.');
+      }
+      return res;
+    }
+
+    async function login() {
+      loginMsg.textContent = 'Logging in...';
+      const password = document.getElementById('password').value;
+      const res = await fetch(`/${username}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        loginMsg.textContent = data.detail || 'Login failed';
+        return;
+      }
+
+      localStorage.setItem(tokenKey, data.access_token);
+      localStorage.setItem(apiTokenKey, data.api_token || '');
+      setLoggedIn();
+      loginMsg.textContent = '';
+      document.getElementById('password').value = '';
+      await refreshFiles();
+    }
+
+    async function refreshFiles() {
+      statusMsg.textContent = 'Loading...';
+      const res = await authFetch(`/${username}/files`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        statusMsg.textContent = data.detail || 'Failed to load files';
+        return;
+      }
+
+      fileListEl.innerHTML = '';
+      if (!data.files || data.files.length === 0) {
+        fileListEl.innerHTML = '<li>No files</li>';
+        statusMsg.textContent = 'Ready';
+        return;
+      }
+
+      for (const name of data.files) {
+        const li = document.createElement('li');
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = name + ' ';
+
+        const openBtn = document.createElement('button');
+        openBtn.textContent = 'Open';
+        openBtn.addEventListener('click', async () => {
+          const resOpen = await authFetch(`/${username}/file/${encodeURIComponent(name)}`);
+          if (!resOpen.ok) {
+            statusMsg.textContent = 'Open failed';
+            return;
+          }
+          const blob = await resOpen.blob();
+          const url = URL.createObjectURL(blob);
+          window.open(url, '_blank', 'noopener');
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        });
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.textContent = 'Delete';
+        deleteBtn.addEventListener('click', async () => {
+          statusMsg.textContent = 'Deleting...';
+          const resDel = await authFetch(`/${username}/file/${encodeURIComponent(name)}`, { method: 'DELETE' });
+          const body = await resDel.json().catch(() => ({}));
+          if (!resDel.ok) {
+            statusMsg.textContent = body.detail || 'Delete failed';
+            return;
+          }
+          await refreshFiles();
+        });
+
+        li.appendChild(nameSpan);
+        li.appendChild(openBtn);
+        li.appendChild(document.createTextNode(' '));
+        li.appendChild(deleteBtn);
+        fileListEl.appendChild(li);
+      }
+      statusMsg.textContent = 'Ready';
+    }
+
+    async function upload() {
+      const fileInput = document.getElementById('fileInput');
+      if (!fileInput.files.length) {
+        statusMsg.textContent = 'Select a file';
+        return;
+      }
+
+      statusMsg.textContent = 'Uploading...';
+      const form = new FormData();
+      form.append('file', fileInput.files[0]);
+      const res = await authFetch(`/${username}/upload`, { method: 'POST', body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        statusMsg.textContent = body.detail || 'Upload failed';
+        return;
+      }
+      fileInput.value = '';
+      await refreshFiles();
+    }
+
+    async function rotateApiToken() {
+      statusMsg.textContent = 'Generating new API token...';
+      const res = await authFetch(`/${username}/api-token/rotate`, { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        statusMsg.textContent = body.detail || 'Failed to rotate API token';
+        return;
+      }
+      localStorage.setItem(apiTokenKey, body.api_token || '');
+      apiTokenEl.textContent = body.api_token || '';
+      statusMsg.textContent = 'New API token generated';
+    }
+
+    async function uploadPastedContent() {
+      const filenameInput = document.getElementById('pasteFilename');
+      const contentInput = document.getElementById('pasteContent');
+      const filename = (filenameInput.value || 'pasted.txt').trim();
+      const content = contentInput.value;
+
+      if (!content) {
+        statusMsg.textContent = 'Paste some content first';
+        return;
+      }
+
+      statusMsg.textContent = 'Uploading pasted content...';
+      const blob = new Blob([content], { type: 'text/plain' });
+      const file = new File([blob], filename, { type: 'text/plain' });
+      const form = new FormData();
+      form.append('file', file);
+
+      const res = await authFetch(`/${username}/upload`, { method: 'POST', body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        statusMsg.textContent = body.detail || 'Upload failed';
+        return;
+      }
+
+      contentInput.value = '';
+      await refreshFiles();
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', login);
+    document.getElementById('uploadBtn').addEventListener('click', upload);
+    document.getElementById('refreshBtn').addEventListener('click', refreshFiles);
+    document.getElementById('rotateApiBtn').addEventListener('click', rotateApiToken);
+    document.getElementById('uploadTextBtn').addEventListener('click', uploadPastedContent);
+    document.getElementById('logoutBtn').addEventListener('click', () => setLoggedOut('Logged out'));
+    document.getElementById('password').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        login();
+      }
+    });
+
+    if (jwt()) {
+      setLoggedIn();
+      refreshFiles();
+    }
+  </script>
+</body>
+</html>

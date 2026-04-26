@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File Upload API</title>
+  <style>
+    body { font-family: sans-serif; max-width: 900px; margin: 20px auto; padding: 0 12px; }
+    pre { padding: 8px; border: 1px solid #ddd; overflow-x: auto; }
+    input, button { padding: 6px; }
+    .row { margin: 10px 0; }
+    .msg { margin-top: 8px; min-height: 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Multi-User File Upload API</h1>
+
+  <p><a href="/create-user">Go to Create User page</a></p>
+
+  <h2>Open User Page</h2>
+  <div class="row">
+    <input id="goUser" placeholder="alice" pattern="[A-Za-z0-9_-]{3,64}">
+    <button id="goBtn">Open</button>
+  </div>
+
+  <h2>API Guide</h2>
+  <ol>
+    <li>POST /create-user</li>
+    <li>POST /{username}/login</li>
+    <li>GET /{username}/files</li>
+    <li>POST /{username}/upload</li>
+    <li>DELETE /{username}/file/{filename}</li>
+    <li>GET /{username}/file/{filename}</li>
+    <li>POST /api/upload</li>
+  </ol>
+
+  <h3>Examples</h3>
+  <pre>curl -X POST http://127.0.0.1:8000/create-user \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"StrongPass123"}'</pre>
+
+  <pre>curl -X POST http://127.0.0.1:8000/alice/login \
+  -H 'Content-Type: application/json' \
+  -d '{"password":"StrongPass123"}'</pre>
+
+  <pre>curl -X POST http://127.0.0.1:8000/api/upload \
+  -H 'Authorization: Bearer &lt;API_TOKEN&gt;' \
+  -F 'username=alice' \
+  -F 'file=@./file.txt'</pre>
+  <script>
+    document.getElementById('goBtn').addEventListener('click', () => {
+      const username = document.getElementById('goUser').value.trim().replace(/[^A-Za-z0-9_-]/g, '');
+      if (!username) {
+        return;
+      }
+      window.location.href = '/' + username;
+    });
+  </script>
+</body>
+</html>

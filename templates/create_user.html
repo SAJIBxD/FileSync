@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create User</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 20px auto; padding: 0 12px; }
+    input, button { padding: 6px; }
+    .msg { margin-top: 8px; min-height: 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Create User</h1>
+  <p><a href="/">Back to home</a></p>
+
+  <div>
+    <input id="newUser" placeholder="username" pattern="[A-Za-z0-9_-]{3,64}">
+    <input id="newPass" type="password" placeholder="password (min 8 chars)">
+    <button id="createUserBtn">Create</button>
+  </div>
+  <div id="createUserMsg" class="msg"></div>
+
+  <script>
+    const msgEl = document.getElementById('createUserMsg');
+
+    document.getElementById('createUserBtn').addEventListener('click', async () => {
+      const username = document.getElementById('newUser').value.trim();
+      const password = document.getElementById('newPass').value;
+
+      msgEl.textContent = 'Creating user...';
+      const res = await fetch('/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        msgEl.textContent = data.detail || 'Create user failed';
+        return;
+      }
+
+      msgEl.textContent = 'User created successfully';
+      document.getElementById('newPass').value = '';
+    });
+  </script>
+</body>
+</html>
