@@ -1,87 +1,65 @@
 from __future__ import annotations
 
-import json
+import os
 import threading
-from pathlib import Path
 from typing import Any
 
-DB_PATH = Path("db.json")
+from pymongo import ASCENDING, MongoClient
+from pymongo.collection import Collection
+from pymongo.errors import DuplicateKeyError
+
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+MONGODB_DB = os.getenv("MONGODB_DB", "filesync")
 _DB_LOCK = threading.RLock()
+_INDEXES_READY = False
+_CLIENT = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=3000)
+_USERS_COLLECTION: Collection[dict[str, Any]] = _CLIENT[MONGODB_DB]["users"]
 
 
-def _ensure_db_exists() -> None:
-    if DB_PATH.exists():
+def _ensure_indexes() -> None:
+    global _INDEXES_READY
+    if _INDEXES_READY:
         return
 
-    DB_PATH.write_text(json.dumps({"users": []}, indent=2), encoding="utf-8")
-
-
-def _read_db() -> dict[str, Any]:
-    _ensure_db_exists()
     with _DB_LOCK:
-        data = json.loads(DB_PATH.read_text(encoding="utf-8"))
+        if _INDEXES_READY:
+            return
 
-    if "users" not in data or not isinstance(data["users"], list):
-        data = {"users": []}
-
-    return data
+        _USERS_COLLECTION.create_index([("username", ASCENDING)], unique=True)
+        _INDEXES_READY = True
 
 
-def _write_db(data: dict[str, Any]) -> None:
-    with _DB_LOCK:
-        DB_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+def _normalize_user(document: dict[str, Any] | None) -> dict[str, str] | None:
+    if document is None:
+        return None
+
+    return {
+        "username": str(document["username"]),
+        "password_hash": str(document["password_hash"]),
+    }
 
 
 def get_user(username: str) -> dict[str, str] | None:
-    data = _read_db()
-    for user in data["users"]:
-        if user.get("username") == username:
-            return {
-                "username": str(user["username"]),
-                "password_hash": str(user["password_hash"]),
-                "api_token": str(user["api_token"]),
-            }
-    return None
+    _ensure_indexes()
+    document = _USERS_COLLECTION.find_one(
+        {"username": username},
+        {"_id": 0, "username": 1, "password_hash": 1},
+    )
+    return _normalize_user(document)
 
 
-def get_user_by_api_token(api_token: str) -> dict[str, str] | None:
-    data = _read_db()
-    for user in data["users"]:
-        if user.get("api_token") == api_token:
-            return {
-                "username": str(user["username"]),
-                "password_hash": str(user["password_hash"]),
-                "api_token": str(user["api_token"]),
-            }
-    return None
-
-
-def create_user(username: str, password_hash: str, api_token: str) -> dict[str, str]:
-    data = _read_db()
-
-    if any(user.get("username") == username for user in data["users"]):
-        raise ValueError("User already exists")
-
+def create_user(username: str, password_hash: str) -> dict[str, str]:
+    _ensure_indexes()
     user = {
         "username": username,
         "password_hash": password_hash,
-        "api_token": api_token,
     }
-    data["users"].append(user)
-    _write_db(data)
+
+    try:
+        _USERS_COLLECTION.insert_one(user)
+    except DuplicateKeyError as exc:
+        if get_user(username) is not None:
+            raise ValueError("User already exists") from exc
+        raise
 
     return user
-
-
-def update_user_api_token(username: str, api_token: str) -> dict[str, str] | None:
-    data = _read_db()
-    for user in data["users"]:
-        if user.get("username") == username:
-            user["api_token"] = api_token
-            _write_db(data)
-            return {
-                "username": str(user["username"]),
-                "password_hash": str(user["password_hash"]),
-                "api_token": str(user["api_token"]),
-            }
-    return None

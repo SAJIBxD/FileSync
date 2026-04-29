@@ -16,7 +16,7 @@
 <body>
   <h1>User: {{USERNAME}}</h1>
   <p>Total quota: 100 MB.</p>
-
+  <button id="logoutBtn">Logout</button>
   <div id="loginBox">
     <h3>Login</h3>
     <input id="password" type="password" placeholder="password">
@@ -25,16 +25,10 @@
   </div>
 
   <div id="appBox" class="hidden">
-    <h3>Upload</h3>
+    <h3>Upload File</h3>
     <input id="fileInput" type="file">
     <button id="uploadBtn">Upload</button>
-    <button id="refreshBtn">Refresh</button>
-    <button id="logoutBtn">Logout</button>
     <div id="statusMsg" class="msg"></div>
-
-    <h3>API Token</h3>
-    <div id="apiToken" style="word-break: break-all;"></div>
-    <button id="rotateApiBtn">Generate New API Token</button>
 
     <h3>Upload Pasted Content</h3>
     <input id="pasteFilename" placeholder="notes.txt">
@@ -44,19 +38,18 @@
     <button id="uploadTextBtn">Upload Text as File</button>
 
     <h3>Files</h3>
+    <button id="refreshBtn">Refresh</button>
     <ul id="fileList"></ul>
   </div>
 
   <script>
     const username = '{{USERNAME}}';
     const tokenKey = `jwt_${username}`;
-    const apiTokenKey = `api_${username}`;
 
     const loginBox = document.getElementById('loginBox');
     const appBox = document.getElementById('appBox');
     const loginMsg = document.getElementById('loginMsg');
     const statusMsg = document.getElementById('statusMsg');
-    const apiTokenEl = document.getElementById('apiToken');
     const fileListEl = document.getElementById('fileList');
 
     function jwt() {
@@ -66,12 +59,10 @@
     function setLoggedIn() {
       loginBox.classList.add('hidden');
       appBox.classList.remove('hidden');
-      apiTokenEl.textContent = localStorage.getItem(apiTokenKey) || '';
     }
 
     function setLoggedOut(message='') {
       localStorage.removeItem(tokenKey);
-      localStorage.removeItem(apiTokenKey);
       appBox.classList.add('hidden');
       loginBox.classList.remove('hidden');
       loginMsg.textContent = message;
@@ -103,7 +94,6 @@
       }
 
       localStorage.setItem(tokenKey, data.access_token);
-      localStorage.setItem(apiTokenKey, data.api_token || '');
       setLoggedIn();
       loginMsg.textContent = '';
       document.getElementById('password').value = '';
@@ -187,19 +177,6 @@
       await refreshFiles();
     }
 
-    async function rotateApiToken() {
-      statusMsg.textContent = 'Generating new API token...';
-      const res = await authFetch(`/${username}/api-token/rotate`, { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        statusMsg.textContent = body.detail || 'Failed to rotate API token';
-        return;
-      }
-      localStorage.setItem(apiTokenKey, body.api_token || '');
-      apiTokenEl.textContent = body.api_token || '';
-      statusMsg.textContent = 'New API token generated';
-    }
-
     async function uploadPastedContent() {
       const filenameInput = document.getElementById('pasteFilename');
       const contentInput = document.getElementById('pasteContent');
@@ -231,7 +208,6 @@
     document.getElementById('loginBtn').addEventListener('click', login);
     document.getElementById('uploadBtn').addEventListener('click', upload);
     document.getElementById('refreshBtn').addEventListener('click', refreshFiles);
-    document.getElementById('rotateApiBtn').addEventListener('click', rotateApiToken);
     document.getElementById('uploadTextBtn').addEventListener('click', uploadPastedContent);
     document.getElementById('logoutBtn').addEventListener('click', () => setLoggedOut('Logged out'));
     document.getElementById('password').addEventListener('keydown', (e) => {

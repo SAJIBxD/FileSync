@@ -31,7 +31,6 @@
     <li>POST /{username}/upload</li>
     <li>DELETE /{username}/file/{filename}</li>
     <li>GET /{username}/file/{filename}</li>
-    <li>POST /api/upload</li>
   </ol>
 
   <h3>Examples</h3>
@@ -42,11 +41,6 @@
   <pre>curl -X POST http://127.0.0.1:8000/alice/login \
   -H 'Content-Type: application/json' \
   -d '{"password":"StrongPass123"}'</pre>
-
-  <pre>curl -X POST http://127.0.0.1:8000/api/upload \
-  -H 'Authorization: Bearer &lt;API_TOKEN&gt;' \
-  -F 'username=alice' \
-  -F 'file=@./file.txt'</pre>
   <script>
     document.getElementById('goBtn').addEventListener('click', () => {
       const username = document.getElementById('goUser').value.trim().replace(/[^A-Za-z0-9_-]/g, '');

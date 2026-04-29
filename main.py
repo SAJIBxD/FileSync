@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 import re
-import secrets
 
-from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Path, Query, UploadFile, status
+from fastapi import Body, Depends, FastAPI, File, HTTPException, Path, Query, UploadFile, status
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.auth import create_access_token, decode_access_token, hash_password, verify_password
-from app.database import create_user, get_user, get_user_by_api_token, update_user_api_token
+from app.database import create_user, get_user
 from app.file_service import delete_file, get_file_path, list_files, save_upload
 from app.schemas import (
-    ApiTokenResponse,
     CreateUserRequest,
     FilesResponse,
     LoginRequest,
@@ -67,32 +65,6 @@ def get_current_user_from_jwt(
     return username
 
 
-async def get_current_user_from_api_token(
-    username: str = Form(...),
-    credentials: HTTPAuthorizationCredentials | None = Depends(auth_scheme),
-) -> str:
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authorization header",
-        )
-
-    user = get_user_by_api_token(credentials.credentials)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API token",
-        )
-
-    if user["username"] != username:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="API token does not match the provided username",
-        )
-
-    return username
-
-
 @app.get("/", response_class=HTMLResponse)
 def homepage_route() -> HTMLResponse:
     return HTMLResponse(render_homepage())
@@ -114,8 +86,7 @@ def create_user_route(payload: CreateUserRequest) -> MessageResponse:
         )
 
     password_hash = hash_password(payload.password)
-    api_token = secrets.token_urlsafe(32)
-    create_user(username=username, password_hash=password_hash, api_token=api_token)
+    create_user(username=username, password_hash=password_hash)
     return MessageResponse(message="User created")
 
 
@@ -134,7 +105,7 @@ def login_route(
         )
 
     token = create_access_token(username)
-    return TokenResponse(access_token=token, api_token=user["api_token"])
+    return TokenResponse(access_token=token)
 
 
 @app.get("/{username}/files", response_model=FilesResponse)
@@ -144,18 +115,6 @@ def list_files_route(
 ) -> FilesResponse:
     username = validate_username(username)
     return FilesResponse(username=username, files=list_files(username))
-
-
-@app.post("/api/upload", response_model=UploadResponse)
-async def api_upload_file_route(
-    authorized_username: str = Depends(get_current_user_from_api_token),
-    file: UploadFile = File(...),
-) -> UploadResponse:
-    try:
-        stored_filename = await save_upload(authorized_username, file)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
-    return UploadResponse(filename=stored_filename)
 
 
 @app.post("/{username}/upload", response_model=UploadResponse)
@@ -170,22 +129,6 @@ async def upload_file_route(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
     return UploadResponse(filename=stored_filename)
-
-
-@app.post("/{username}/api-token/rotate", response_model=ApiTokenResponse)
-def rotate_api_token_route(
-    username: str = Path(..., min_length=3, max_length=64),
-    _: str = Depends(get_current_user_from_jwt),
-) -> ApiTokenResponse:
-    username = validate_username(username)
-    new_api_token = secrets.token_urlsafe(32)
-    updated_user = update_user_api_token(username, new_api_token)
-    if updated_user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    return ApiTokenResponse(api_token=updated_user["api_token"])
 
 
 @app.delete("/{username}/file/{filename}", response_model=MessageResponse)

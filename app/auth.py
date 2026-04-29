@@ -9,7 +9,7 @@ import bcrypt
 import jwt
 from jwt import InvalidTokenError
 
-SECRET_KEY: Final[str] = os.getenv("SECRET_KEY", "change-this-secret-key")
+SECRET_KEY: Final[str] = os.getenv("SECRET_KEY", "change-this-secret-key-for-local-dev")
 ALGORITHM: Final[str] = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES: Final[int] = 60
 
